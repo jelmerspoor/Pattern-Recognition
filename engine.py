@@ -55,6 +55,16 @@ def train_one_epoch(model, loader, criterion, optimizer, device):
     return running_loss / len(loader.dataset)
 
 
+def average_by_clip(logits, labels, window_to_clip):
+    """Averages the logits of the windows of each clip (window_to_clip: clip index per window)."""
+    n_clips = int(window_to_clip.max()) + 1
+    counts = torch.bincount(window_to_clip, minlength=n_clips).unsqueeze(1)
+    summed = torch.zeros(n_clips, logits.size(1)).index_add_(0, window_to_clip, logits)
+    clip_labels = torch.zeros(n_clips, dtype=labels.dtype)
+    clip_labels[window_to_clip] = labels  # all windows of a clip have the same label
+    return summed / counts, clip_labels
+
+
 @torch.no_grad()  # Disable gradient calculations during evaluation
 def evaluate(model, loader, criterion, device):
     """Returns the loss, the metrics, and the logits and labels (for the error analysis)."""
@@ -70,8 +80,16 @@ def evaluate(model, loader, criterion, device):
 
     logits = torch.cat(all_logits)
     labels = torch.cat(all_labels)
+    loss = running_loss / len(loader.dataset)
+
+    # Datasets that cut a clip into windows: the prediction of a clip is the mean over its windows
+    window_to_clip = getattr(loader.dataset, "window_to_clip", None)
+    if window_to_clip is not None:
+        logits, labels = average_by_clip(logits, labels, window_to_clip)
+        loss = criterion(logits.to(device), labels.to(device)).item()
+
     return {
-        "loss": running_loss / len(loader.dataset),
+        "loss": loss,
         **compute_metrics(logits, labels),
         "logits": logits,
         "labels": labels,

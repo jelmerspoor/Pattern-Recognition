@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from datahandler import FEATURES, get_datasets
+from datahandler import FEATURES, LENGTH_MODES, get_datasets
 from engine import class_weights, evaluate, fit
 from model import get_model
 from plotting import plot_confusion_matrix, plot_loss, plot_map3
@@ -36,6 +36,12 @@ def parse_args(argv=None):
                       help="spec = linear spectrogram (baseline), logmel = log-mel spectrogram")
     data.add_argument("--n-mels", type=int, default=64, help="mel bands (only for --feature logmel)")
 
+    data.add_argument("--crop-sec", type=float, default=5.0, help="length L of every clip in seconds")
+    data.add_argument("--length-mode", choices=LENGTH_MODES, default="pad",
+                      help="pad = zero-pad short clips, evaluate on the start of the clip; "
+                           "tile = repeat short clips with random gaps, evaluate on all windows of a clip")
+    data.add_argument("--max-gap-sec", type=float, default=0.5,
+                      help="longest silence between repeats (only for --length-mode tile)")
     data.add_argument("--delta", action=argparse.BooleanOptionalAction, default=False,
                       help="add the delta features as a 2nd input channel")
 
@@ -70,6 +76,7 @@ def main(argv=None):
     train_dataset, val_dataset, test_dataset, classes = get_datasets(
         args.data_dir, meta_dir=args.meta_dir, val_frac=args.val_frac, seed=args.seed,
         feature=args.feature, n_mels=args.n_mels, delta=args.delta,
+        crop_sec=args.crop_sec, length_mode=args.length_mode, max_gap_sec=args.max_gap_sec,
     )
     num_classes = len(classes)
 

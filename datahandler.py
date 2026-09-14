@@ -19,18 +19,28 @@ import preprocessing as pp
 SAMPLE_RATE = 16000
 CROP_SEC = 5
 FEATURES = ("spec", "logmel")
+LENGTH_MODES = ("pad", "tile")
 
 
 class LazyAudioDataset(Dataset):
     """
     Reads one clip from disk per item and returns (spectrogram [channels, freq, time], label).
-    Training items get a random crop; validation/test items always use the start of the
-    clip (zero-padded if shorter), so evaluation is deterministic.
+    Clips are made crop_sec long, depending on length_mode:
+
+    "pad":  training items get a random crop; validation/test items use the start of the clip.
+            Clips shorter than crop_sec are zero-padded.
+    "tile": training items get a random crop of long clips; clips shorter than crop_sec are
+            repeated with a random silence (0..max_gap_sec) between the repeats instead of
+            zero-padded. Validation/test clips are covered completely: a long clip becomes
+            several overlapping windows (hop = hop_frac * crop_sec), see window_to_clip, whose
+            predictions evaluate() averages per clip. Evaluation stays deterministic.
     """
     def __init__(self, file_paths, labels, train=False, sample_rate=SAMPLE_RATE, crop_sec=CROP_SEC,
-                 feature="spec", n_mels=64, delta=False):
+                 feature="spec", n_mels=64, delta=False, length_mode="pad", max_gap_sec=0.5, hop_frac=0.5):
         if feature not in FEATURES:
             raise ValueError(f"feature must be one of {FEATURES}, got {feature!r}")
+        if length_mode not in LENGTH_MODES:
+            raise ValueError(f"length_mode must be one of {LENGTH_MODES}, got {length_mode!r}")
         self.file_paths = file_paths
         self.labels = labels
         self.train = train
@@ -40,24 +50,52 @@ class LazyAudioDataset(Dataset):
         self.sample_rate = sample_rate
         self.crop_sec = crop_sec
         self.crop_samples = int(sample_rate * crop_sec)  # Samples per item after resampling
+        self.length_mode = length_mode
+        self.max_gap = int(sample_rate * max_gap_sec)  # Longest silence between repeats (samples)
+
+        # One item per clip, except for validation/test in tile mode (one item per window).
+        # items are (clip index, start frame in the file); the start is None for a random crop.
+        self.window_to_clip = None
+        if train:
+            self.items = [(i, None) for i in range(len(file_paths))]
+        elif length_mode == "pad":
+            self.items = [(i, 0) for i in range(len(file_paths))]
+        else:
+            self.items = []
+            for i, path in enumerate(file_paths):
+                info = sf.info(path)
+                native_crop = int(crop_sec * info.samplerate)
+                last = max(info.frames - native_crop, 0)
+                hop = max(int(native_crop * hop_frac), 1)
+                starts = list(range(0, last + 1, hop))
+                if starts[-1] != last:
+                    starts.append(last)  # the last window ends exactly at the end of the clip
+                self.items += [(i, s) for s in starts]
+            self.window_to_clip = torch.tensor([i for i, _ in self.items])
 
     def __len__(self):
-        return len(self.file_paths)
+        return len(self.items)
 
     def __getitem__(self, idx):
-        path = self.file_paths[idx]
+        clip, start = self.items[idx]
+        path = self.file_paths[clip]
         info = sf.info(path)
         sr = info.samplerate
         native_crop = int(self.crop_sec * sr)  # Crop length in the file's own sample rate
 
-        # Only read the part we need (random start for training, clip start otherwise)
-        start = 0
+        # Only read the part we need (random start for training, the item's start otherwise)
+        if start is None:
+            start = 0
         if self.train and info.frames > native_crop:
             start = torch.randint(0, info.frames - native_crop + 1, (1,)).item()
         wav, _ = sf.read(path, start=start, frames=native_crop, dtype="float32", always_2d=True)
 
         wav = pp.preprocess_audio_file(wav, sr, target_sr=self.sample_rate)  # mono + resample
-        wav = pp.set_audio_length(wav, self.crop_samples)  # zero-pad short clips
+        if self.length_mode == "tile" and info.frames < native_crop:
+            # Short clip: repeat it. Evaluation uses a generator seeded by the clip, so it is deterministic
+            generator = None if self.train else torch.Generator().manual_seed(clip)
+            wav = pp.tile_audio(wav, self.crop_samples, self.max_gap, generator)
+        wav = pp.set_audio_length(wav, self.crop_samples)  # zero-pad (the rest of) short clips
         if self.feature == "logmel":
             spec = pp.audio_to_log_mel_spectrogram(wav, sr=self.sample_rate, n_mels=self.n_mels)
         else:
@@ -65,7 +103,7 @@ class LazyAudioDataset(Dataset):
 
         spec = pp.add_delta_channel(spec) if self.delta else spec[None]  # [channels, freq, time]
 
-        return torch.from_numpy(spec).float(), self.labels[idx]
+        return torch.from_numpy(spec).float(), self.labels[clip]
 
 
 def _read_labels(csv_path, audio_dir):
@@ -80,7 +118,8 @@ def _read_labels(csv_path, audio_dir):
 
 
 def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_run=False,
-                 feature="spec", n_mels=64, delta=False):
+                 feature="spec", n_mels=64, delta=False, crop_sec=CROP_SEC, length_mode="pad",
+                 max_gap_sec=0.5):
     """
     Builds the train / validation / test datasets.
 
@@ -90,6 +129,8 @@ def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_
     dry_run=True skips the csv files and assigns random dummy labels, only for checking that
     the pipeline runs end to end. feature is "spec" (linear spectrogram, the baseline) or
     "logmel" (n_mels mel bands). delta=True adds the delta features as a 2nd channel.
+    crop_sec is the length of every item; length_mode ("pad" or "tile") and max_gap_sec are
+    explained in LazyAudioDataset.
     """
     data_dir = Path(data_dir)
     train_dir, test_dir = data_dir / "audio_train", data_dir / "audio_test"
@@ -121,7 +162,8 @@ def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_
         paths, labels, test_size=val_frac, random_state=seed, stratify=stratify
     )
 
-    feat = dict(feature=feature, n_mels=n_mels, delta=delta)
+    feat = dict(feature=feature, n_mels=n_mels, delta=delta, crop_sec=crop_sec,
+                length_mode=length_mode, max_gap_sec=max_gap_sec)
     train_dataset = LazyAudioDataset(tr_p, tr_l, train=True, **feat)
     val_dataset = LazyAudioDataset(va_p, va_l, **feat)
     test_dataset = LazyAudioDataset(

@@ -5,6 +5,7 @@ Audio is handled as float32 numpy arrays in [-1, 1].
 """
 
 import numpy as np
+import torch
 import soundfile as sf
 import soxr
 import librosa
@@ -79,6 +80,20 @@ def audio_to_spectrogram(
         spectrogram = librosa.amplitude_to_db(spectrogram, ref=np.max)
 
     return spectrogram
+
+def tile_audio(y, target_length, max_gap, generator=None):
+    """
+    Fills target_length samples by repeating the clip y, with a random silence of 0..max_gap
+    samples between the repeats. Only complete repeats are added; whatever is left at the end
+    stays silent. The clip must not be longer than target_length.
+    """
+    out = np.zeros(target_length, dtype=np.float32)
+    pos = 0
+    while True:
+        out[pos:pos + len(y)] = y
+        pos += len(y) + torch.randint(0, max_gap + 1, (1,), generator=generator).item()
+        if pos + len(y) > target_length:
+            return out
 
 def add_delta_channel(spec):
     """

@@ -1,0 +1,20 @@
+{
+  "data_dir": "FSDKaggle",
+  "meta_dir": "FSDKaggle/meta",
+  "val_frac": 0.1,
+  "feature": "spec",
+  "n_mels": 64,
+  "crop_sec": 5.0,
+  "length_mode": "pad",
+  "max_gap_sec": 0.5,
+  "delta": false,
+  "epochs": 40,
+  "batch_size": 32,
+  "lr": 0.001,
+  "seed": 0,
+  "class_weights": true,
+  "model_name": "CNN2D_Baseline",
+  "num_workers": 4,
+  "device": null,
+  "out": "results/isolation/baseline"
+}
