@@ -1,0 +1,9 @@
+numpy
+scipy
+matplotlib
+librosa
+soundfile
+soxr
+ipykernel
+nbconvert
+nbformat

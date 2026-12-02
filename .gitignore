@@ -1,2 +1,4 @@
 FSDKaggle/audio_test/
 FSDKaggle/audio_train/
+.venv/
+__pycache__/
