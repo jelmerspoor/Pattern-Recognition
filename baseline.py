@@ -6,6 +6,8 @@ from torch.utils.data import DataLoader
 import matplotlib.pyplot as plt
 from sklearn.metrics import ConfusionMatrixDisplay
 
+from datahandler import get_datasets
+
 # A very basic convolutional neural network
 class CNN2D(nn.Module):
     def __init__(self, num_classes):
@@ -55,6 +57,9 @@ optimizer = torch.optim.Adam(
     model.parameters(),
     lr=learning_rate
 )
+
+# The datasets (train / validation split of the train set, plus the untouched test set)
+train_dataset, val_dataset, test_dataset, classes = get_datasets("FSDKaggle")
 
 # The dataloaders
 train_loader = DataLoader(
@@ -157,6 +162,8 @@ for epoch in range(num_epochs):
         best_epoch = epoch + 1
         best_val_true = val_true
         best_val_pred = val_pred
+        # Keep the weights of the best epoch, not the last one
+        torch.save(model.state_dict(), "cnn_baseline.pth")
 
     # Print the results of the current epoch
     print(
@@ -207,6 +214,3 @@ ax.set_ylabel("True Class")
 fig.tight_layout()
 fig.savefig(results_dir / "confusion_matrix.png", dpi=200)
 plt.close(fig)
-
-# Save the trained model
-torch.save(model.state_dict(), "cnn_baseline.pth")
