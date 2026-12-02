@@ -7,3 +7,5 @@ soxr
 ipykernel
 nbconvert
 nbformat
+torch
+scikit-learn
