@@ -1,10 +1,11 @@
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 import matplotlib.pyplot as plt
-from sklearn.metrics import ConfusionMatrixDisplay
+from sklearn.metrics import ConfusionMatrixDisplay, f1_score
 
 from datahandler import get_datasets
 
@@ -47,7 +48,8 @@ class CNN2D(nn.Module):
 num_classes = 41
 batch_size = 32
 learning_rate = 0.001
-num_epochs = 10
+num_epochs = 40
+torch.manual_seed(0)
 
 # The device, model, criterion and optimizer we are using
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -60,6 +62,12 @@ optimizer = torch.optim.Adam(
 
 # The datasets (train / validation split of the train set, plus the untouched test set)
 train_dataset, val_dataset, test_dataset, classes = get_datasets("FSDKaggle")
+
+# Class-weighted cross-entropy: rarer classes get a larger weight
+class_counts = np.bincount(train_dataset.labels, minlength=num_classes)
+criterion.weight = torch.tensor(
+    len(train_dataset) / (num_classes * class_counts), dtype=torch.float32, device=device
+)
 
 # The dataloaders
 train_loader = DataLoader(
@@ -178,11 +186,30 @@ epochs = range(1, num_epochs + 1)
 results_dir = Path("results")
 results_dir.mkdir(exist_ok=True)
 
+# Final evaluation of the best epoch on the validation and test set
+model.load_state_dict(torch.load("cnn_baseline.pth", weights_only=True))
+model.eval()
+test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+
+for split, loader in (("val", val_loader), ("test", test_loader)):
+    with torch.no_grad():
+        outputs = [(model(x.to(device)).cpu(), y) for x, y in loader]
+    logits = torch.cat([o for o, _ in outputs])
+    labels = torch.cat([y for _, y in outputs])
+    top3 = logits.topk(3, dim=1).indices
+    map3 = ((top3 == labels.unsqueeze(1)) * ranks.cpu()).sum(dim=1).mean().item()
+    accuracy = (top3[:, 0] == labels).float().mean().item()
+    macro_f1 = f1_score(labels, top3[:, 0], average="macro")
+    print(f"Best epoch {best_epoch} | {split}: MAP@3 {map3:.4f} | "
+          f"accuracy {accuracy:.4f} | macro F1 {macro_f1:.4f}")
+    # Kept for the error analysis
+    np.savez(results_dir / f"{split}_predictions.npz", logits=logits.numpy(), labels=labels.numpy())
+
 fig, ax = plt.subplots()
 ax.plot(epochs, train_losses, marker="o", label="Training")
 ax.plot(epochs, val_losses, marker="o", label="Validation")
 ax.set(xlabel="Epoch", ylabel="Loss", title="Training and validation loss")
-ax.set_xticks(epochs)
+ax.set_xticks(range(0, num_epochs + 1, 5))
 ax.legend()
 fig.tight_layout()
 fig.savefig(results_dir / "loss_per_epoch.png", dpi=200)
@@ -191,7 +218,7 @@ plt.close(fig)
 fig, ax = plt.subplots()
 ax.plot(epochs, val_map3_scores, marker="o")
 ax.set(xlabel="Epoch", ylabel="MAP@3", title="Validation MAP@3")
-ax.set_xticks(epochs)
+ax.set_xticks(range(0, num_epochs + 1, 5))
 fig.tight_layout()
 fig.savefig(results_dir / "map3_per_epoch.png", dpi=200)
 plt.close(fig)
@@ -203,6 +230,8 @@ ConfusionMatrixDisplay.from_predictions(
     best_val_true,
     best_val_pred,
     labels=list(range(num_classes)),
+    display_labels=classes,
+    xticks_rotation=90,
     include_values=False,
     cmap="Blues",
     ax=ax,
