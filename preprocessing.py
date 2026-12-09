@@ -46,7 +46,7 @@ def preprocess_audio_file(y, sr, target_sr=16000):
 
     if sr != target_sr:
         y = soxr.resample(y, sr, target_sr)  # Resample to 16k
-        
+
     return y.astype(np.float32, copy=False)
 
 def set_audio_length(y, target_length):
@@ -78,3 +78,23 @@ def audio_to_spectrogram(
         spectrogram = librosa.amplitude_to_db(spectrogram, ref=np.max)
 
     return spectrogram
+
+def audio_to_log_mel_spectrogram(
+    y,
+    sr: int = 16000,
+    n_fft: int = 1024,
+    hop_length: int = 256,
+    n_mels: int = 64,
+    to_db: bool = True,
+):
+    """
+    Converts a raw audio signal (float32 mono array) to a log-mel spectrogram.
+    """
+    power_spec = np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop_length)) ** 2
+
+    mel_fb = librosa.filters.mel(sr=sr, n_fft=n_fft, n_mels=n_mels)
+    mel_spec = mel_fb @ power_spec
+
+    if to_db:
+        return librosa.power_to_db(mel_spec, ref=np.max)
+    return np.log(mel_spec + 1e-10)
