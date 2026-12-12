@@ -28,10 +28,12 @@ class PANN(nn.Module):
             classes_num=527
         )
 
-        # Load pretrained AudioSet weights
-        checkpoint = torch.load(
-            "Cnn14_mAP=0.431.pth",
+        # Automatically download pretrained AudioSet weights
+        checkpoint = torch.hub.load_state_dict_from_url(
+            "https://zenodo.org/records/3987831/files/Cnn14_mAP%3D0.431.pth?download=1",
             map_location="cpu",
+            progress=True,
+            file_name="Cnn14_mAP=0.431.pth",
             weights_only=True
         )
 
