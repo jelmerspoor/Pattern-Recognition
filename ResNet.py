@@ -10,6 +10,19 @@ from sklearn.metrics import ConfusionMatrixDisplay, f1_score
 
 from datahandler import get_datasets
 
+class GlobalCombinedPooling(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+        self.avg_pool = nn.AdaptiveAvgPool2d((1, 1))
+        self.max_pool = nn.AdaptiveMaxPool2d((1, 1))
+
+    def forward(self, x):
+        avg = self.avg_pool(x)
+        max_values = self.max_pool(x)
+
+        return avg + max_values
+    
 # Variables
 num_classes = 41
 batch_size = 32
@@ -42,6 +55,9 @@ with torch.no_grad():
     model.conv1.weight.copy_(
         old_conv.weight.mean(dim=1, keepdim=True)
     )
+
+# Combine global average and global max pooling
+model.avgpool = GlobalCombinedPooling()
 
 # Adapt the output layer to 41 classes
 model.fc = nn.Linear(model.fc.in_features, num_classes)
