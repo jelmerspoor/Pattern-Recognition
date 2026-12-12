@@ -9,6 +9,21 @@ from sklearn.metrics import ConfusionMatrixDisplay, f1_score
 
 from datahandler import get_datasets
 
+# Combined global average and max pooling
+class GlobalCombinedPooling(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+        self.avg_pool = nn.AdaptiveAvgPool2d((1, 1))
+        self.max_pool = nn.AdaptiveMaxPool2d((1, 1))
+
+    def forward(self, x):
+        avg = self.avg_pool(x)
+        max_values = self.max_pool(x)
+
+        return avg + max_values
+
+
 # A very basic convolutional neural network
 class CNN2D(nn.Module):
     def __init__(self, num_classes):
@@ -28,7 +43,7 @@ class CNN2D(nn.Module):
             nn.ReLU(),
             nn.MaxPool2d(2),
 
-            nn.AdaptiveAvgPool2d((1, 1))
+            GlobalCombinedPooling()
         )
 
         # Creating a very simple classifier head
@@ -171,7 +186,7 @@ for epoch in range(num_epochs):
         best_val_true = val_true
         best_val_pred = val_pred
         # Keep the weights of the best epoch, not the last one
-        torch.save(model.state_dict(), "cnn_baseline.pth")
+        torch.save(model.state_dict(), "cnn_baseline_combined_pooling.pth")
 
     # Print the results of the current epoch
     print(
@@ -183,11 +198,11 @@ for epoch in range(num_epochs):
     )
 
 epochs = range(1, num_epochs + 1)
-results_dir = Path("results")
-results_dir.mkdir(exist_ok=True)
+results_dir = Path("results/baseline_combined_pooling")
+results_dir.mkdir(parents=True, exist_ok=True)
 
 # Final evaluation of the best epoch on the validation and test set
-model.load_state_dict(torch.load("cnn_baseline.pth", weights_only=True))
+model.load_state_dict(torch.load("cnn_baseline_combined_pooling.pth", map_location=device, weights_only=True))
 model.eval()
 test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
 
