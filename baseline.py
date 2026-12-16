@@ -23,6 +23,7 @@ BASELINE_ARGS = [
     "--out", "results/baseline",
 
     "--data-dir", "data_subset",
+    "--meta-dir", "FSDKaggle/meta",
 ]
 
 if __name__ == "__main__":
