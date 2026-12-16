@@ -101,6 +101,11 @@ def main(argv=None):
         # Kept for the error analysis
         np.savez(out_dir / f"{split}_predictions.npz", logits=r["logits"].numpy(), labels=r["labels"].numpy())
 
+    metrics = {"best_epoch": best_epoch, "history": history}
+    for split, r in results.items():
+        metrics[split] = {k: float(r[k]) for k in ("loss", "map3", "accuracy", "macro_f1")}
+    (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
+
     plot_loss(history, out_dir / "loss_per_epoch.png")
     plot_map3(history, out_dir / "map3_per_epoch.png")
 
