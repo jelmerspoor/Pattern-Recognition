@@ -22,7 +22,7 @@ BASELINE_ARGS = [
     "--class-weights",
     "--out", "results/baseline",
 
-    "--data-dir", "data_subset",
+    "--data-dir", "FSDKaggle",
     "--meta-dir", "FSDKaggle/meta",
 ]
 
