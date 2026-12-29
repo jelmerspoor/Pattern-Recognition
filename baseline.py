@@ -22,7 +22,6 @@ BASELINE_ARGS = [
     "--class-weights",
     "--out", "results/baseline",
 
-    "--data-dir", "data_subset",
 ]
 
 if __name__ == "__main__":
