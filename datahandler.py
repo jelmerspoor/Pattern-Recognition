@@ -23,12 +23,12 @@ FEATURES = ("spec", "logmel")
 
 class LazyAudioDataset(Dataset):
     """
-    Reads one clip from disk per item and returns (spectrogram [1, freq, time], label).
+    Reads one clip from disk per item and returns (spectrogram [channels, freq, time], label).
     Training items get a random crop; validation/test items always use the start of the
     clip (zero-padded if shorter), so evaluation is deterministic.
     """
     def __init__(self, file_paths, labels, train=False, sample_rate=SAMPLE_RATE, crop_sec=CROP_SEC,
-                 feature="spec", n_mels=64):
+                 feature="spec", n_mels=64, delta=False):
         if feature not in FEATURES:
             raise ValueError(f"feature must be one of {FEATURES}, got {feature!r}")
         self.file_paths = file_paths
@@ -36,6 +36,7 @@ class LazyAudioDataset(Dataset):
         self.train = train
         self.feature = feature  # "spec" (linear spectrogram) or "logmel"
         self.n_mels = n_mels
+        self.delta = delta  # add the delta of the spectrogram as a 2nd channel
         self.sample_rate = sample_rate
         self.crop_sec = crop_sec
         self.crop_samples = int(sample_rate * crop_sec)  # Samples per item after resampling
@@ -62,7 +63,9 @@ class LazyAudioDataset(Dataset):
         else:
             spec = pp.audio_to_spectrogram(wav)  # [freq, time]
 
-        return torch.from_numpy(spec).float().unsqueeze(0), self.labels[idx]
+        spec = pp.add_delta_channel(spec) if self.delta else spec[None]  # [channels, freq, time]
+
+        return torch.from_numpy(spec).float(), self.labels[idx]
 
 
 def _read_labels(csv_path, audio_dir):
@@ -77,7 +80,7 @@ def _read_labels(csv_path, audio_dir):
 
 
 def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_run=False,
-                 feature="spec", n_mels=64):
+                 feature="spec", n_mels=64, delta=False):
     """
     Builds the train / validation / test datasets.
 
@@ -86,7 +89,7 @@ def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_
     The validation set is a stratified part of the train set; the test set is left untouched.
     dry_run=True skips the csv files and assigns random dummy labels, only for checking that
     the pipeline runs end to end. feature is "spec" (linear spectrogram, the baseline) or
-    "logmel" (n_mels mel bands).
+    "logmel" (n_mels mel bands). delta=True adds the delta features as a 2nd channel.
     """
     data_dir = Path(data_dir)
     train_dir, test_dir = data_dir / "audio_train", data_dir / "audio_test"
@@ -118,7 +121,7 @@ def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_
         paths, labels, test_size=val_frac, random_state=seed, stratify=stratify
     )
 
-    feat = dict(feature=feature, n_mels=n_mels)
+    feat = dict(feature=feature, n_mels=n_mels, delta=delta)
     train_dataset = LazyAudioDataset(tr_p, tr_l, train=True, **feat)
     val_dataset = LazyAudioDataset(va_p, va_l, **feat)
     test_dataset = LazyAudioDataset(

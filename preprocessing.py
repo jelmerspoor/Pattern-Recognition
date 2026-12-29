@@ -80,6 +80,13 @@ def audio_to_spectrogram(
 
     return spectrogram
 
+def add_delta_channel(spec):
+    """
+    Stacks the delta (frame to frame change along time) of a spectrogram [freq, time] on top of
+    it, giving [2, freq, time] with channel 0 the spectrogram and channel 1 its delta.
+    """
+    return np.stack([spec, librosa.feature.delta(spec, axis=-1)])
+
 @lru_cache(maxsize=None)
 def _mel_filterbank(sr, n_fft, n_mels):
     """The mel filterbank only depends on these settings, so it is built once instead of per clip."""

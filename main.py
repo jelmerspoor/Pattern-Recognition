@@ -6,6 +6,8 @@ Entry point: trains and evaluates the CNN. The defaults are the baseline setting
 runs the baseline. Other experiments only change arguments, e.g.
 
     python main.py --feature logmel --n-mels 128 --out results/logmel128
+
+and `--delta` adds the delta features as a second input channel.
 """
 
 import argparse
@@ -33,6 +35,9 @@ def parse_args(argv=None):
     data.add_argument("--feature", choices=FEATURES, default="spec",
                       help="spec = linear spectrogram (baseline), logmel = log-mel spectrogram")
     data.add_argument("--n-mels", type=int, default=64, help="mel bands (only for --feature logmel)")
+
+    data.add_argument("--delta", action=argparse.BooleanOptionalAction, default=False,
+                      help="add the delta features as a 2nd input channel")
 
     train = p.add_argument_group("training")
     train.add_argument("--epochs", type=int, required=True)
@@ -64,7 +69,7 @@ def main(argv=None):
     # The datasets (train / validation split of the train set, plus the untouched test set)
     train_dataset, val_dataset, test_dataset, classes = get_datasets(
         args.data_dir, meta_dir=args.meta_dir, val_frac=args.val_frac, seed=args.seed,
-        feature=args.feature, n_mels=args.n_mels,
+        feature=args.feature, n_mels=args.n_mels, delta=args.delta,
     )
     num_classes = len(classes)
 
@@ -80,7 +85,7 @@ def main(argv=None):
     test_loader = DataLoader(test_dataset, shuffle=False, **loader_args)
 
     # The model, criterion and optimizer we are using
-    model = get_model(args.model_name, num_classes).to(device)
+    model = get_model(args.model_name, num_classes, in_channels=2 if args.delta else 1).to(device)
     weight = class_weights(train_dataset.labels, num_classes).to(device) if args.class_weights else None
     criterion = nn.CrossEntropyLoss(weight=weight)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
