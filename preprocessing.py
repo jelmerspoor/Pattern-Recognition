@@ -8,6 +8,7 @@ import numpy as np
 import soundfile as sf
 import soxr
 import librosa
+from functools import lru_cache
 from pathlib import Path
 
 def _load_dir(directory):
@@ -79,6 +80,11 @@ def audio_to_spectrogram(
 
     return spectrogram
 
+@lru_cache(maxsize=None)
+def _mel_filterbank(sr, n_fft, n_mels):
+    """The mel filterbank only depends on these settings, so it is built once instead of per clip."""
+    return librosa.filters.mel(sr=sr, n_fft=n_fft, n_mels=n_mels)
+
 def audio_to_log_mel_spectrogram(
     y,
     sr: int = 16000,
@@ -92,7 +98,7 @@ def audio_to_log_mel_spectrogram(
     """
     power_spec = np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop_length)) ** 2
 
-    mel_fb = librosa.filters.mel(sr=sr, n_fft=n_fft, n_mels=n_mels)
+    mel_fb = _mel_filterbank(sr, n_fft, n_mels)
     mel_spec = mel_fb @ power_spec
 
     if to_db:

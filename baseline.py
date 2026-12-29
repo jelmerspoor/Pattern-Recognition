@@ -22,6 +22,8 @@ BASELINE_ARGS = [
     "--class-weights",
     "--out", "results/baseline",
 
+    "--data-dir", "FSDKaggle",
+    "--meta-dir", "FSDKaggle/meta",
 ]
 
 if __name__ == "__main__":
