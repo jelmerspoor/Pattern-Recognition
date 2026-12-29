@@ -21,7 +21,7 @@ from torch.utils.data import DataLoader
 
 from datahandler import FEATURES, get_datasets
 from engine import class_weights, evaluate, fit
-from model import get_model
+from model import POOLINGS, get_model
 from plotting import plot_confusion_matrix, plot_loss, plot_map3
 
 
@@ -49,6 +49,8 @@ def parse_args(argv=None):
 
     model = p.add_argument_group("model")
     model.add_argument("--model_name", default="CNN2D_Baseline", help="model class name (only CNN2D_Baseline is implemented)")
+    model.add_argument("--pooling", choices=POOLINGS, default="avg",
+                       help="global pooling before the classifier (combined = average + max)")
 
     run = p.add_argument_group("run")
     run.add_argument("--num-workers", type=int, default=0, help="data loading processes")
@@ -85,7 +87,8 @@ def main(argv=None):
     test_loader = DataLoader(test_dataset, shuffle=False, **loader_args)
 
     # The model, criterion and optimizer we are using
-    model = get_model(args.model_name, num_classes, in_channels=2 if args.delta else 1).to(device)
+    model = get_model(args.model_name, num_classes, in_channels=2 if args.delta else 1,
+                      pooling=args.pooling).to(device)
     weight = class_weights(train_dataset.labels, num_classes).to(device) if args.class_weights else None
     criterion = nn.CrossEntropyLoss(weight=weight)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
