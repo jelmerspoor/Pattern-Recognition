@@ -1,10 +1,11 @@
 """
-Runs the baseline (linear spectrogram) and the log-mel experiment for several mel-band counts
-and seeds, then prints the mean and std of the test metrics per setting.
+Runs the baseline (linear spectrogram), the log-mel experiment for several mel-band counts, and
+the delta and pooling variants of log-mel 64, over several seeds. Then prints the mean and std of
+the validation and test metrics per setting (compare settings on validation).
 
     python sweep.py --seeds 0 1 2 --n-mels 64 128 --epochs 40
 
-Every run is a normal baseline.py / logmel.py run, only --seed, --n-mels and --out change.
+Every run is a normal baseline.py / logmel.py run, only --seed, --out and the setting change.
 Runs that already have a metrics.json are skipped, so an interrupted sweep can be restarted.
 Extra arguments after `--` are passed on to every run, e.g. `-- --num-workers 4`.
 """
@@ -44,13 +45,20 @@ if __name__ == "__main__":
     settings = {"spec": baseline.BASELINE_ARGS}
     for n in args.n_mels:
         settings[f"logmel{n}"] = logmel.LOGMEL_ARGS + ["--n-mels", str(n)]
+    # Variants of log-mel 64, each changing one thing
+    logmel64 = logmel.LOGMEL_ARGS + ["--n-mels", "64"]
+    settings["logmel64_delta"] = logmel64 + ["--delta"]
+    settings["logmel64_combined"] = logmel64 + ["--pooling", "combined"]
+    settings["logmel64_max"] = logmel64 + ["--pooling", "max"]
 
     summary = {}
     for name, base_args in settings.items():
-        summary[name] = [run(name, base_args, s, args.out, extra)["test"] for s in args.seeds]
+        summary[name] = [run(name, base_args, s, args.out, extra) for s in args.seeds]
 
-    print(f"\n{'setting':<12}" + "".join(f"{m:>22}" for m in METRICS))
-    for name, runs in summary.items():
-        cells = [f"{np.mean([r[m] for r in runs]):.4f} +- {np.std([r[m] for r in runs]):.4f}" for m in METRICS]
-        print(f"{name:<12}" + "".join(f"{c:>22}" for c in cells))
+    for split in ("val", "test"):
+        print(f"\n{split:<20}" + "".join(f"{m:>22}" for m in METRICS))
+        for name, runs in summary.items():
+            values = {m: [r[split][m] for r in runs] for m in METRICS}
+            cells = [f"{np.mean(v):.4f} +- {np.std(v):.4f}" for v in values.values()]
+            print(f"{name:<20}" + "".join(f"{c:>22}" for c in cells))
     (Path(args.out) / "summary.json").write_text(json.dumps(summary, indent=2))

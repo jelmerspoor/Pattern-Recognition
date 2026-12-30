@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from datahandler import FEATURES, get_datasets
+from datahandler import FEATURES, get_datasets, LENGTH_MODES
 from engine import class_weights, evaluate, fit
 from model import POOLINGS, get_model
 from plotting import plot_confusion_matrix, plot_loss, plot_map3
@@ -38,6 +38,11 @@ def parse_args(argv=None):
 
     data.add_argument("--delta", action=argparse.BooleanOptionalAction, default=False,
                       help="add the delta features as a 2nd input channel")
+    data.add_argument("--crop-sec", type=float, default=5.0, help="length of every item in seconds")
+    data.add_argument("--length-mode", choices=LENGTH_MODES, default="pad",
+                      help="how to handle clips shorter than --crop-sec: pad with zeros or repeat with random gaps")
+    data.add_argument("--max-gap-sec", type=float, default=0.5,
+                      help="maximum random gap between repeats of a short clip (only for --length-mode tile)")
 
     train = p.add_argument_group("training")
     train.add_argument("--epochs", type=int, required=True)
@@ -72,6 +77,7 @@ def main(argv=None):
     train_dataset, val_dataset, test_dataset, classes = get_datasets(
         args.data_dir, meta_dir=args.meta_dir, val_frac=args.val_frac, seed=args.seed,
         feature=args.feature, n_mels=args.n_mels, delta=args.delta,
+        crop_sec=args.crop_sec, length_mode=args.length_mode, max_gap_sec=args.max_gap_sec
     )
     num_classes = len(classes)
 

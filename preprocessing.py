@@ -8,8 +8,10 @@ import numpy as np
 import soundfile as sf
 import soxr
 import librosa
+import torch
 from functools import lru_cache
 from pathlib import Path
+
 
 def _load_dir(directory):
     data = []
@@ -20,6 +22,7 @@ def _load_dir(directory):
         except Exception as e:
             print(f"Error loading {file}: {e}")
     return data
+
 
 def load_data(parent_dir):
     """
@@ -39,6 +42,7 @@ def load_data(parent_dir):
 
     return _load_dir(train_dir), _load_dir(test_dir)
 
+
 def preprocess_audio_file(y, sr, target_sr=16000):
     """
     Preprocesses a single audio file: mono, resampled to target_sr, float32.
@@ -49,6 +53,7 @@ def preprocess_audio_file(y, sr, target_sr=16000):
         y = soxr.resample(y, sr, target_sr)  # Resample to 16k
 
     return y.astype(np.float32, copy=False)
+
 
 def set_audio_length(y, target_length):
     """
@@ -62,6 +67,7 @@ def set_audio_length(y, target_length):
         # Trim to target length
         y = y[:target_length]
     return y
+
 
 def audio_to_spectrogram(
     y,
@@ -80,6 +86,22 @@ def audio_to_spectrogram(
 
     return spectrogram
 
+
+def tile_audio(y, target_length, max_gap_sec, generator=None):
+    """
+    Fills target_length samples by repeating the clip y, with a random silence of 0..max_gap
+    samples between the repeats. Only complete repeats are added; whatever is left at the end
+    stays silent. The clip must not be longer than target_length.
+    """
+    out = np.zeros(target_length, dtype=np.float32)
+    pos = 0
+    while True:
+        out[pos : pos + len(y)] = y
+        pos += len(y) + torch.randint(0, max_gap_sec + 1, (1,), generator=generator).item()
+        if pos + len(y) > target_length:
+            return out
+
+
 def add_delta_channel(spec):
     """
     Stacks the delta (frame to frame change along time) of a spectrogram [freq, time] on top of
@@ -87,10 +109,12 @@ def add_delta_channel(spec):
     """
     return np.stack([spec, librosa.feature.delta(spec, axis=-1)])
 
+
 @lru_cache(maxsize=None)
 def _mel_filterbank(sr, n_fft, n_mels):
     """The mel filterbank only depends on these settings, so it is built once instead of per clip."""
     return librosa.filters.mel(sr=sr, n_fft=n_fft, n_mels=n_mels)
+
 
 def audio_to_log_mel_spectrogram(
     y,
