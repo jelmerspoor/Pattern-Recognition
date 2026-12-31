@@ -18,13 +18,14 @@ import preprocessing as pp
 
 SAMPLE_RATE = 16000
 CROP_SEC = 5
-FEATURES = ("spec", "logmel")
+FEATURES = ("spec", "logmel", "waveform")
 LENGTH_MODES = ("pad", "tile")
 
 
 class LazyAudioDataset(Dataset):
     """
-    Reads one clip from disk per item and returns (spectrogram [channels, freq, time], label).
+    Reads one clip from disk per item and returns (spectrogram [channels, freq, time], label),
+    or (audio [samples], label) for feature="waveform" (for models that take raw audio).
     Clips are made crop_sec long, depending on length_mode:
 
     "pad":  training items get a random crop; validation/test items use the start of the clip.
@@ -44,7 +45,9 @@ class LazyAudioDataset(Dataset):
         self.file_paths = file_paths
         self.labels = labels
         self.train = train
-        self.feature = feature  # "spec" (linear spectrogram) or "logmel"
+        if feature == "waveform" and delta:
+            raise ValueError("delta needs a spectrogram, not feature='waveform'")
+        self.feature = feature  # "spec" (linear spectrogram), "logmel" or "waveform"
         self.n_mels = n_mels
         self.delta = delta  # add the delta of the spectrogram as a 2nd channel
         self.sample_rate = sample_rate
@@ -96,6 +99,8 @@ class LazyAudioDataset(Dataset):
             generator = None if self.train else torch.Generator().manual_seed(clip)
             wav = pp.tile_audio(wav, self.crop_samples, self.max_gap, generator)
         wav = pp.set_audio_length(wav, self.crop_samples)  # zero-pad (the rest of) short clips
+        if self.feature == "waveform":
+            return torch.from_numpy(np.ascontiguousarray(wav)).float(), self.labels[clip]
         if self.feature == "logmel":
             spec = pp.audio_to_log_mel_spectrogram(wav, sr=self.sample_rate, n_mels=self.n_mels)
         else:
@@ -119,7 +124,7 @@ def _read_labels(csv_path, audio_dir):
 
 def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_run=False,
                  feature="spec", n_mels=64, delta=False, crop_sec=CROP_SEC, length_mode="pad", 
-                 max_gap_sec=0.5):
+                 max_gap_sec=0.5, sample_rate=SAMPLE_RATE):
     """
     Builds the train / validation / test datasets.
 
@@ -128,7 +133,7 @@ def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_
     The validation set is a stratified part of the train set; the test set is left untouched.
     dry_run=True skips the csv files and assigns random dummy labels, only for checking that
     the pipeline runs end to end. feature is "spec" (linear spectrogram, the baseline) or
-    "logmel" (n_mels mel bands). delta=True adds the delta features as a 2nd channel.
+    "logmel" (n_mels mel bands) or "waveform" (raw audio at sample_rate). delta=True adds the delta features as a 2nd channel.
     crop_sec is the length of every item; length_mode ("pad" or "tile") and max_gap_sec are
     explained in LazyAudioDataset.
     """
@@ -163,7 +168,7 @@ def get_datasets(data_dir="FSDKaggle", meta_dir=None, val_frac=0.1, seed=0, dry_
     )
 
     feat = dict(feature=feature, n_mels=n_mels, delta=delta, crop_sec=crop_sec, 
-                length_mode=length_mode, max_gap_sec=max_gap_sec)
+                length_mode=length_mode, max_gap_sec=max_gap_sec, sample_rate=sample_rate)
     train_dataset = LazyAudioDataset(tr_p, tr_l, train=True, **feat)
     val_dataset = LazyAudioDataset(va_p, va_l, **feat)
     test_dataset = LazyAudioDataset(

@@ -1,6 +1,7 @@
 """
 Runs the baseline (linear spectrogram), the log-mel experiment for several mel-band counts, and
-the delta and pooling variants of log-mel 64, over several seeds. Then prints the mean and std of
+the delta, pooling and clip length variants of log-mel 64, and pretrained ResNet18 and PANN,
+over several seeds. Then prints the mean and std of
 the validation and test metrics per setting (compare settings on validation).
 
     python sweep.py --seeds 0 1 2 --n-mels 64 128 --epochs 40
@@ -50,6 +51,13 @@ if __name__ == "__main__":
     settings["logmel64_delta"] = logmel64 + ["--delta"]
     settings["logmel64_combined"] = logmel64 + ["--pooling", "combined"]
     settings["logmel64_max"] = logmel64 + ["--pooling", "max"]
+    settings["logmel64_tile"] = logmel64 + ["--length-mode", "tile"]
+    # Pretrained models with the best settings of our own CNN (log-mel 64, tile, average pooling)
+    best = settings["logmel64_tile"]
+    settings["resnet18_tile"] = best + ["--model_name", "ResNet18"]
+    # PANN needs its own input (32 kHz raw audio) and a smaller learning rate for its backbone
+    settings["pann_tile"] = best + ["--model_name", "PANN", "--feature", "waveform",
+                                    "--sample-rate", "32000", "--backbone-lr", "0.0001"]
 
     summary = {}
     for name, base_args in settings.items():

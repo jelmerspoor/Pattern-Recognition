@@ -33,7 +33,9 @@ def parse_args(argv=None):
     data.add_argument("--meta-dir", default=None, help="folder with the label csvs (default: <data-dir>/meta)")
     data.add_argument("--val-frac", type=float, default=0.1, help="part of the train set used for validation")
     data.add_argument("--feature", choices=FEATURES, default="spec",
-                      help="spec = linear spectrogram (baseline), logmel = log-mel spectrogram")
+                      help="spec = linear spectrogram (baseline), logmel = log-mel spectrogram, "
+                           "waveform = raw audio (PANN)")
+    data.add_argument("--sample-rate", type=int, default=16000, help="resampling rate (PANN needs 32000)")
     data.add_argument("--n-mels", type=int, default=64, help="mel bands (only for --feature logmel)")
 
     data.add_argument("--delta", action=argparse.BooleanOptionalAction, default=False,
@@ -53,7 +55,9 @@ def parse_args(argv=None):
                        help="class-weighted cross-entropy (--no-class-weights for plain cross-entropy)")
 
     model = p.add_argument_group("model")
-    model.add_argument("--model_name", default="CNN2D_Baseline", help="model class name (only CNN2D_Baseline is implemented)")
+    model.add_argument("--model_name", default="CNN2D_Baseline", help="CNN2D_Baseline, ResNet18 or PANN")
+    model.add_argument("--backbone-lr", type=float,
+                       help="separate learning rate for the pretrained backbone (PANN only)")
     model.add_argument("--pooling", choices=POOLINGS, default="avg",
                        help="global pooling before the classifier (combined = average + max)")
 
@@ -61,7 +65,15 @@ def parse_args(argv=None):
     run.add_argument("--num-workers", type=int, default=0, help="data loading processes")
     run.add_argument("--device", default=None, help="cuda or cpu (default: cuda if available)")
     run.add_argument("--out", default="results", help="folder for the weights, plots and predictions")
-    return p.parse_args(argv)
+    
+    args = p.parse_args(argv)
+    if (args.model_name == "PANN") != (args.feature == "waveform"):
+        p.error("PANN and --feature waveform go together")
+    if args.model_name == "PANN" and args.sample_rate != 32000:
+        p.error("PANN was pretrained on 32 kHz audio: use --sample-rate 32000")
+    if args.backbone_lr is not None and args.model_name != "PANN":
+        p.error("--backbone-lr is only for PANN")
+    return args
 
 def main(argv=None):
     args = parse_args(argv)
@@ -77,7 +89,8 @@ def main(argv=None):
     train_dataset, val_dataset, test_dataset, classes = get_datasets(
         args.data_dir, meta_dir=args.meta_dir, val_frac=args.val_frac, seed=args.seed,
         feature=args.feature, n_mels=args.n_mels, delta=args.delta,
-        crop_sec=args.crop_sec, length_mode=args.length_mode, max_gap_sec=args.max_gap_sec
+        crop_sec=args.crop_sec, length_mode=args.length_mode, max_gap_sec=args.max_gap_sec,
+        sample_rate=args.sample_rate
     )
     num_classes = len(classes)
 
@@ -97,7 +110,12 @@ def main(argv=None):
                       pooling=args.pooling).to(device)
     weight = class_weights(train_dataset.labels, num_classes).to(device) if args.class_weights else None
     criterion = nn.CrossEntropyLoss(weight=weight)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    if args.backbone_lr is None:
+        params = model.parameters()
+    else:  # pretrained backbone with its own, smaller learning rate; new classifier with --lr
+        params = [{"params": model.backbone.parameters(), "lr": args.backbone_lr},
+                  {"params": model.classifier.parameters()}]
+    optimizer = torch.optim.Adam(params, lr=args.lr)
 
     # Training; the weights of the best epoch (validation MAP@3) end up in the checkpoint
     history, best_epoch, best_map3 = fit(

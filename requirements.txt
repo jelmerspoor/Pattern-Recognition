@@ -9,3 +9,5 @@ nbconvert
 nbformat
 torch
 scikit-learn
+torchvision
+panns_inference
